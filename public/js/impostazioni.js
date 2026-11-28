@@ -75,11 +75,19 @@ function loadConfigUI() {
   $('cfg-close').value = c.closeTime || '19:00';
   $('cfg-slot').value = String(c.slotMinutes || 30);
   $('cfg-recall').value = String(c.recallWeeks ?? 6);
+  const bd = { enabled: true, days: 7, discount: 20, ...(c.birthday || {}) };
+  $('bd-enabled').checked = bd.enabled !== false;
+  $('bd-days').value = String(bd.days ?? 7);
+  $('bd-discount').value = String(bd.discount ?? 20);
   $('cfg-breaks').innerHTML = (c.breaks || []).map(rangeRow.breaks).join('');
   $('cfg-closures').innerHTML = (c.closures || []).filter((x) => x.to >= todayStr()).map(rangeRow.closures).join(''); // past closures drop out
   $('cfg-closed').innerHTML = DAYS.map(([d, l]) => `<label class="chip"><input type="checkbox" value="${d}" ${(c.closedDays || []).includes(d) ? 'checked' : ''}>${l}</label>`).join('');
   $('brand-salon').textContent = c.salonName || '';
+  $('cfg-logo-img').hidden = !c.logo;
+  $('cfg-logo-img').src = c.logo || '';
+  $('cfg-logo-clear').hidden = !c.logo;
   loadNotifyForm();
+  renderPin();
 }
 
 function saveConfig() {
@@ -100,6 +108,136 @@ function saveConfig() {
   persist('config', { ...db.config, id: 1 }).then((r) => r && toast('Impostazioni salvate'));
   loadConfigUI();
   renderAll();
+}
+
+// Birthday discount offered by the salon: how many days before/after and the percentage.
+function saveBirthday() {
+  const days = Number($('bd-days').value), discount = Number($('bd-discount').value);
+  if (!Number.isInteger(days) || days < 0 || days > 60) return toast('I giorni di validità vanno da 0 a 60', 'error');
+  if (!Number.isInteger(discount) || discount < 0 || discount > 100) return toast('Lo sconto va da 0 a 100%', 'error');
+  db.config.birthday = { enabled: $('bd-enabled').checked, days, discount };
+  persist('config', { ...db.config, id: 1 }).then((r) => r && toast('Compleanni salvati'));
+  renderAll();
+}
+
+// True when the file keeps transparent pixels: that logo goes on the QR without any white plate behind it.
+function logoClear(bmp) {
+  const probe = 64, k = Math.min(1, probe / Math.max(bmp.width, bmp.height));
+  const cv = Object.assign(document.createElement('canvas'), {
+    width: Math.max(1, Math.round(bmp.width * k)), height: Math.max(1, Math.round(bmp.height * k)),
+  });
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(bmp, 0, 0, cv.width, cv.height);
+  const d = ctx.getImageData(0, 0, cv.width, cv.height).data;
+  for (let i = 3; i < d.length; i += 4) if (d[i] < 250) return true;
+  return false;
+}
+// Where the drawing sits on the uploaded file: the rest is empty sheet to cut away.
+// Without this a logo saved on a big white square reached the QR as a speck in the middle of a white badge.
+function logoBox(bmp, clear) {
+  const probe = 160, k = Math.min(1, probe / Math.max(bmp.width, bmp.height));
+  const cv = Object.assign(document.createElement('canvas'), {
+    width: Math.max(1, Math.round(bmp.width * k)), height: Math.max(1, Math.round(bmp.height * k)),
+  });
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(bmp, 0, 0, cv.width, cv.height);
+  const px = ctx.getImageData(0, 0, cv.width, cv.height).data, bg = [px[0], px[1], px[2]];
+  let x0 = cv.width, y0 = cv.height, x1 = -1, y1 = -1;
+  for (let y = 0; y < cv.height; y++) for (let x = 0; x < cv.width; x++) {
+    const i = (y * cv.width + x) * 4;
+    // With transparency the drawing is wherever the pixel is not see-through; a JPG has no alpha, so the corner colour is the sheet.
+    if (clear ? px[i + 3] < 12 : Math.abs(px[i] - bg[0]) + Math.abs(px[i + 1] - bg[1]) + Math.abs(px[i + 2] - bg[2]) < 60) continue;
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  const fallback = { x: (bmp.width - Math.min(bmp.width, bmp.height)) / 2, y: (bmp.height - Math.min(bmp.width, bmp.height)) / 2, side: Math.min(bmp.width, bmp.height) };
+  if (x1 < x0 || y1 < y0) return fallback; // single-colour file: keep the old centre crop
+  // Square around the drawing with 6% air per side, kept inside the file.
+  const side = Math.min(Math.max(x1 - x0 + 1, y1 - y0 + 1) * 1.12 / k, bmp.width, bmp.height);
+  return {
+    x: Math.min(Math.max(((x0 + x1 + 1) / 2) / k - side / 2, 0), bmp.width - side),
+    y: Math.min(Math.max(((y0 + y1 + 1) / 2) / k - side / 2, 0), bmp.height - side),
+    side,
+  };
+}
+// A PNG that already comes with transparency has been framed by whoever drew it: shrinking it as it is keeps its
+// balance (the emblem in the middle). Cropping it to the ink would pull it off centre, because the arc of text and the
+// bamboo are not symmetric around the emblem.
+function logoAsIs(bmp, size) {
+  const cv = Object.assign(document.createElement('canvas'), { width: size, height: size });
+  const ctx = cv.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  const k = Math.min(size / bmp.width, size / bmp.height);
+  ctx.drawImage(bmp, (size - bmp.width * k) / 2, (size - bmp.height * k) / 2, bmp.width * k, bmp.height * k);
+  return cv.toDataURL('image/png');
+}
+// White badge of the pass: near-white pixels of the logo go pure white, so an off-white sheet does not show as a grey square.
+function logoPng(bmp, box, size, clear) {
+  const cv = Object.assign(document.createElement('canvas'), { width: size, height: size });
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingQuality = 'high';
+  if (!clear) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, size, size); }
+  ctx.drawImage(bmp, box.x, box.y, box.side, box.side, 0, 0, size, size);
+  if (!clear) {
+    const img = ctx.getImageData(0, 0, size, size), d = img.data;
+    for (let i = 0; i < d.length; i += 4) if (d[i] > 238 && d[i + 1] > 238 && d[i + 2] > 238) d[i] = d[i + 1] = d[i + 2] = 255;
+    ctx.putImageData(img, 0, 0);
+  }
+  return cv.toDataURL('image/png');
+}
+// Logo for the middle of the pass QR: the emblem fills the square, then shrunk until it fits the config size limit.
+async function setLogo(input) {
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  let bmp;
+  try { bmp = await createImageBitmap(file); } catch { return toast('Scegli un PNG o un JPG', 'error'); }
+  const clear = logoClear(bmp), box = logoBox(bmp, clear);
+  let url = '';
+  // 200px: the logo is drawn at 150px on the pass image, so a smaller file would come out soft, and the ring of text needs the pixels.
+  for (const size of [200, 180, 160, 128, 96, 64]) {
+    url = clear ? logoAsIs(bmp, size) : logoPng(bmp, box, size, clear);
+    if (url.length <= 65000) break;
+  }
+  bmp.close();
+  if (url.length > 65000) return toast('Il logo è troppo pesante: usane uno più semplice', 'error');
+  db.config.logo = url;
+  persist('config', { ...db.config, id: 1 }).then((r) => r && toast('Logo salvato'));
+  loadConfigUI();
+  renderAll();
+}
+function clearLogo() {
+  delete db.config.logo;
+  persist('config', { ...db.config, id: 1 }).then((r) => r && toast('Logo tolto'));
+  loadConfigUI();
+  renderAll();
+}
+
+// PIN per timbrare il QR degli abbonamenti: sta nei segreti del server, non nei dati dell'app, quindi qui si
+// conosce solo se c'è o no.
+function renderPin() {
+  if (db.account?.role !== 'owner') return;
+  api('GET', '/api/stamp').then((r) => {
+    $('pin-state').textContent = r.pin
+      ? 'PIN attivo: chi inquadra il QR lo deve inserire per timbrare.'
+      : 'Nessun PIN: il QR non timbra. Scegline uno qui sotto, di 4 cifre.';
+    $('pin-clear').hidden = !r.pin;
+  }).catch(() => { $('pin-state').textContent = ''; });
+}
+function savePin() {
+  const pin = $('cfg-pin').value.replace(/\D/g, '');
+  if (!/^\d{4}$/.test(pin)) return toast('Il PIN è di 4 cifre', 'error');
+  api('PUT', '/api/stamp', { pin }).then(() => {
+    $('cfg-pin').value = '';
+    toast('PIN salvato');
+    renderPin();
+  }).catch((e) => toast(e.message, 'error'));
+}
+function clearPin() {
+  if (!confirm('Togliere il PIN? Il QR degli abbonamenti smetterà di timbrare: le sedute le registri tu dal gestionale.')) return;
+  api('DELETE', '/api/stamp').then(() => { toast('PIN tolto'); renderPin(); }).catch((e) => toast(e.message, 'error'));
 }
 
 // ---------- Configurazione guidata (prima installazione) ----------
@@ -561,3 +699,8 @@ Object.assign(actions.click, {
 actions.change.importBackup = (el, e) => importBackup(e);
 actions.change.saveNotifPrefs = saveNotifPrefs;
 actions.submit.addMember = (el, e) => addMember(e);
+actions.click.saveBirthday = saveBirthday;
+actions.change.setLogo = setLogo;
+actions.click.clearLogo = clearLogo;
+actions.click.savePin = savePin;
+actions.click.clearPin = clearPin;

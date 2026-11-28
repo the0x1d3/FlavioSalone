@@ -1,6 +1,6 @@
 // Admin app (index.html), loaded first of public/js: shared state, small helpers, navigation between sections.
 // The files share their globals (classic scripts), so a name defined here is visible in the others.
-let db = { config: {}, services: [], clients: [], inventory: [], appointments: [] };
+let db = { config: {}, services: [], clients: [], inventory: [], appointments: [], passes: [] };
 let loaded = false;
 const TITLES = { agenda: 'Agenda', listino: 'Listino servizi', clienti: 'Schede clienti', magazzino: 'Magazzino', webbooking: 'Prenotazione web', gdpr: 'Privacy & GDPR', backup: 'Impostazioni & dati' };
 const DAYS = [[1, 'Lun'], [2, 'Mar'], [3, 'Mer'], [4, 'Gio'], [5, 'Ven'], [6, 'Sab'], [0, 'Dom']];

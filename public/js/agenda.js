@@ -127,6 +127,7 @@ function renderAgenda() {
         <div class="appt-head">
           <h3>${c ? `<button class="link" data-click="openClientCard" data-id="${c.id}">${esc(a.clientName)}</button>` : esc(a.clientName)}</h3>
           ${a.source === 'web' ? '<span class="badge badge-accent"><i class="ph ph-globe-simple" aria-hidden="true"></i>Web</span>' : ''}
+          ${a.source === 'abbonamento' ? '<span class="badge badge-ok"><i class="ph ph-scissors" aria-hidden="true"></i>Abbonamento</span>' : ''}
           ${a.reminderSent ? '<span class="badge badge-ok"><i class="ph ph-bell" aria-hidden="true"></i>Avvisata</span>' : ''}
           ${a.smsConfirmAt || a.smsReminderAt ? `<span class="badge badge-ok" title="${a.smsReminderAt ? 'Promemoria' : 'Conferma'} via SMS automatico"><i class="ph ph-chat-text" aria-hidden="true"></i>SMS</span>` : ''}
           ${clashes(list, a).length ? '<span class="badge badge-danger"><i class="ph ph-warning-octagon" aria-hidden="true"></i>Sovrapposto</span>' : ''}
@@ -235,8 +236,8 @@ function toggleReminder(id) {
 function toggleNotified() { showNotified = !showNotified; renderReminders(); }
 
 // ---------- Avvisa / Scrivi alla cliente ----------
-let contactPhone = '', contactApptId = null, contactRecallId = null;
-function openContact(clientId, apptId, recall = false) {
+let contactPhone = '', contactApptId = null, contactRecallId = null, contactClientId = null;
+function openContact(clientId, apptId, recall = false, preset = '') {
   const a = db.appointments.find((x) => x.id === apptId);
   const c = db.clients.find((x) => x.id === clientId);
   const name = a ? a.clientName : c?.name, phone = a ? a.phone : c?.phone;
@@ -244,9 +245,23 @@ function openContact(clientId, apptId, recall = false) {
   contactPhone = waNumber(phone);
   contactApptId = a ? a.id : null;
   contactRecallId = recall ? clientId : null;
+  contactClientId = c ? c.id : null;
   $('contact-who').textContent = `${name}, ${phone}`;
-  $('contact-msg').value = a ? reminderText(a) : recall ? recallText(c) : `Ciao ${name}! Ti scriviamo da ${db.config.salonName}: `;
+  $('contact-msg').value = preset === 'birthday' && c ? birthdayText(c)
+    : a ? reminderText(a) : recall ? recallText(c) : `Ciao ${name}! Ti scriviamo da ${db.config.salonName}: `;
   openModal('contact-modal');
+}
+// Ready-made texts: the salon can still change every word before sending. Never changes the appointment price.
+function contactPreset(kind) {
+  const c = db.clients.find((x) => x.id === contactClientId);
+  const appt = db.appointments.find((x) => x.id === contactApptId)
+    || (c && db.appointments.filter((x) => x.clientId === c.id && x.date >= todayStr()).sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time))[0]);
+  const first = c ? c.name.trim().split(/\s+/)[0] : '';
+  const text = kind === 'birthday' ? (c ? birthdayText(c) : '')
+    : kind === 'reminder' ? (appt ? reminderText(appt) : `Ciao ${first}! Ti ricordiamo il tuo prossimo appuntamento da ${db.config.salonName}. A presto!`)
+    : kind === 'recall' ? (c ? recallText(c) : '')
+    : (c ? `Ciao ${first}! Ti scriviamo da ${db.config.salonName}: ` : '');
+  $('contact-msg').value = text || $('contact-msg').value;
 }
 function sendContact(channel) {
   const msg = encodeURIComponent($('contact-msg').value.trim());
@@ -383,6 +398,7 @@ Object.assign(actions.click, {
   toggleReminder: (el) => toggleReminder(Number(el.dataset.id)),
   markAttempt: (el) => markAttempt(Number(el.dataset.id), el.dataset.arg),
   contactAppt: (el) => openContact(null, Number(el.dataset.id)),
+  contactPreset: (el) => contactPreset(el.dataset.arg),
   sendContact: (el) => sendContact(el.dataset.arg),
 });
 Object.assign(actions.change, { renderAgenda, fillClientPhone, recalcModal });

@@ -2,7 +2,7 @@ import { neon } from '@neondatabase/serverless';
 import { createHmac, timingSafeEqual, scrypt as scryptCb, randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
 
-export const COLS = ['config', 'services', 'clients', 'inventory', 'appointments'];
+export const COLS = ['config', 'services', 'clients', 'inventory', 'appointments', 'passes'];
 
 export const DEFAULT_CONFIG = {
   salonName: 'Il Mio Salone', ownerName: 'Titolare', address: '', vat: '', email: '', ownerPhone: '',
@@ -16,6 +16,8 @@ export const DEFAULT_CONFIG = {
   },
   // Push notifications on the salon's own devices.
   notifications: { bookings: true, morning: true },
+  // Birthday of each client (set in her card): a discount around the day, offered by the salon.
+  birthday: { enabled: true, days: 7, discount: 20 },
 };
 // Older configs saved before a section existed get its defaults, field by field.
 export const smsConfig = (config) => ({ ...DEFAULT_CONFIG.sms, ...config.sms });
@@ -178,6 +180,18 @@ export function checkConfig(c) {
     || (n !== undefined && (typeof n !== 'object' || !n || !bools(n, ['bookings', 'morning'])))) {
     fail(400, 'Impostazioni non valide (SMS o notifiche)');
   }
+  // Birthday discount: percent off (0-100) valid `days` before and after the day.
+  const bd = c.birthday;
+  if (bd !== undefined && (typeof bd !== 'object' || !bd || !bools(bd, ['enabled'])
+    || (bd.days !== undefined && (!Number.isInteger(bd.days) || bd.days < 0 || bd.days > 60))
+    || (bd.discount !== undefined && (!Number.isInteger(bd.discount) || bd.discount < 0 || bd.discount > 100)))) {
+    fail(400, 'Impostazioni non valide (sconto compleanno)');
+  }
+  // Logo shown in the middle of the pass QR: a small PNG/JPEG data URL, short because config travels with every load.
+  if (c.logo !== undefined && (typeof c.logo !== 'string' || c.logo.length > 70000
+    || !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(c.logo))) {
+    fail(400, 'Impostazioni non valide (logo)');
+  }
   return c;
 }
 
@@ -212,7 +226,7 @@ export function checkPassword(pw) {
 
 // ---------- Accounts: one person (email) can work in a salon as 'owner' or 'staff' ----------
 const scrypt = promisify(scryptCb);
-const hashPassword = async (pw) => { const salt = randomBytes(16).toString('hex'); return `${salt}:${(await scrypt(pw, salt, 32)).toString('hex')}`; };
+export const hashPassword = async (pw) => { const salt = randomBytes(16).toString('hex'); return `${salt}:${(await scrypt(pw, salt, 32)).toString('hex')}`; };
 // Always runs scrypt, also for an unknown email, so the answer time does not tell which emails exist.
 export async function checkUserPassword(pw, stored = 'x:') {
   const [salt, hash] = stored.split(':');
@@ -245,6 +259,24 @@ export async function linkSalon(sql, purpose, query) {
   const salon = Number(query.s ?? 1);
   if (!Number.isSafeInteger(salon) || salon < 1 || typeof query.k !== 'string') return 0;
   return same(query.k, linkSign(purpose, salon, await sessionEpoch(sql, salon))) ? salon : 0;
+}
+
+// Timbratura dal QR (pagina /timbra/<codice>): il telefono della cliente resta riconosciuto per 30 giorni, così la
+// seconda volta è un tocco solo. Cookie suo, diverso dalla sessione del gestionale, e SameSite=Lax perché ci si arriva
+// da WhatsApp o dalla fotocamera del telefono (navigazione dall'esterno).
+const STAMP_COOKIE = 'sp_stamp';
+// `pinAt` è quando il PIN è stato scelto: cambiando il PIN cambia, quindi i telefoni già riconosciuti tornano a
+// chiedere il PIN (se una cliente l'ha visto, non basta cambiarlo: bisogna anche toglierle il ricordo).
+export const stampCookie = (salon, epoch, pinAt) => {
+  const payload = `${salon}.${Date.now() + MAX_AGE * 1000}.${epoch}.${Number(pinAt) || 0}`;
+  return `${STAMP_COOKIE}=${payload}.${sign(payload)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${MAX_AGE}`;
+};
+export function stampTrusted(req, salon, epoch, pinAt) {
+  const m = new RegExp(`(?:^|;\\s*)${STAMP_COOKIE}=([\\w.-]+)`).exec(req.headers.cookie || '');
+  const p = m ? m[1].split('.') : [];
+  if (p.length !== 5 || Number(p[1]) < Date.now() || Number(p[0]) !== salon || Number(p[2]) !== epoch) return false;
+  if (!same(p[3], String(Number(pinAt) || 0))) return false;
+  return same(p[4], sign(p.slice(0, 4).join('.')));
 }
 
 // Cookie: expiry.epoch.user.salon.signature. Cookies from the single-salon version (expiry.epoch.signature) are the

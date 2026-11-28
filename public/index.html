@@ -157,6 +157,13 @@
             <button class="btn btn-primary" data-click="addClient"><i class="ph ph-user-plus" aria-hidden="true"></i>Registra cliente</button>
           </div>
         </details>
+        <div class="panel" id="birthdays" hidden>
+          <div class="panel-head">
+            <h3 class="rem-title"><i class="ph ph-sparkle" aria-hidden="true"></i>Compleanni in arrivo <span class="badge badge-accent" id="bd-count"></span></h3>
+            <span class="muted small" id="bd-hint"></span>
+          </div>
+          <div id="bd-list"></div>
+        </div>
         <div class="panel" id="recall" hidden>
           <div class="panel-head">
             <h3 class="rem-title"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i>Da richiamare <span class="badge badge-warn" id="recall-count"></span></h3>
@@ -286,10 +293,49 @@
             <div class="days" id="cfg-closed"></div>
             <span class="hint" style="margin-top:2px">Questi giorni non sono prenotabili online.</span>
           </div>
+          <div class="field" style="margin-top:18px">
+            <label for="cfg-logo">Logo nel centro del QR</label>
+            <div class="logo-row">
+              <img id="cfg-logo-img" alt="Logo del salone" hidden>
+              <label class="btn btn-outline btn-sm" for="cfg-logo"><i class="ph ph-upload-simple" aria-hidden="true"></i>Scegli il logo</label>
+              <input type="file" id="cfg-logo" accept="image/png,image/jpeg" data-change="setLogo">
+              <button class="btn btn-ghost btn-sm" id="cfg-logo-clear" data-click="clearLogo" hidden><i class="ph ph-trash" aria-hidden="true"></i>Togli</button>
+            </div>
+            <span class="hint">Meglio un PNG quadrato con lo sfondo trasparente: finisce al centro del QR degli abbonamenti, rimpicciolito.</span>
+          </div>
           <div class="row-wrap">
             <button class="btn btn-primary" data-click="saveConfig"><i class="ph ph-floppy-disk" aria-hidden="true"></i>Salva impostazioni</button>
             <button class="btn btn-ghost" data-click="openOnboarding"><i class="ph ph-magic-wand" aria-hidden="true"></i>Configurazione guidata</button>
           </div>
+        </div>
+
+        <div class="panel pad owner-only">
+          <h3>PIN per timbrare gli abbonamenti</h3>
+          <p class="muted">La cliente inquadra il QR dell'abbonamento e inserisce questo PIN: la seduta viene timbrata senza aprire il gestionale. È un PIN solo per tutto il salone, diverso dalla password.</p>
+          <p class="small pin-state" id="pin-state"></p>
+          <div class="field" style="margin-top:14px">
+            <label for="cfg-pin">PIN di 4 cifre</label>
+            <input type="password" id="cfg-pin" inputmode="numeric" maxlength="4" placeholder="••••" autocomplete="new-password" class="pin-input">
+            <span class="hint">Meglio non 1111 o 1234: è il codice che la cliente mette davanti a te.</span>
+          </div>
+          <div class="row-wrap">
+            <button class="btn btn-primary" data-click="savePin"><i class="ph ph-floppy-disk" aria-hidden="true"></i>Salva PIN</button>
+            <button class="btn btn-ghost" id="pin-clear" data-click="clearPin" hidden><i class="ph ph-trash" aria-hidden="true"></i>Togli il PIN</button>
+          </div>
+          <span class="hint">Senza PIN il QR non timbra: le sedute le registri tu dal gestionale, come ora.</span>
+        </div>
+
+        <div class="panel pad owner-only">
+          <h3>Compleanno delle clienti</h3>
+          <p class="muted">Il compleanno si segna nella scheda di ogni cliente. Nelle settimane intorno al giorno la trovi in "Compleanni in arrivo", con il messaggio di auguri già scritto: lo sconto qui sotto è solo un promemoria, il prezzo resta quello che scrivi in agenda.</p>
+          <div class="chips chips-free field-gap">
+            <label class="chip"><input type="checkbox" id="bd-enabled">Compleanni in evidenza</label>
+          </div>
+          <div class="form-grid field-gap">
+            <div class="field"><label for="bd-days">Giorni prima e dopo</label><input type="number" id="bd-days" min="0" max="60" step="1" inputmode="numeric"><span class="hint">L'avviso compare per questi giorni.</span></div>
+            <div class="field"><label for="bd-discount">Sconto (%)</label><input type="number" id="bd-discount" min="0" max="100" step="5" inputmode="numeric"><span class="hint">Solo nel messaggio di auguri; 0 per nessuno sconto.</span></div>
+          </div>
+          <div class="row-wrap"><button class="btn btn-primary" data-click="saveBirthday"><i class="ph ph-floppy-disk" aria-hidden="true"></i>Salva compleanni</button></div>
         </div>
 
         <div class="panel pad owner-only">
@@ -801,6 +847,13 @@
       <button class="btn-icon" data-click="closeModal" data-arg="contact-modal" aria-label="Chiudi"><i class="ph ph-x" aria-hidden="true"></i></button>
     </div>
     <p class="muted" id="contact-who"></p>
+    <span class="label">Testi pronti</span>
+    <div class="row-wrap" style="margin-top:6px">
+      <button class="btn btn-ghost btn-sm" data-click="contactPreset" data-arg="free"><i class="ph ph-pencil-simple" aria-hidden="true"></i>Messaggio libero</button>
+      <button class="btn btn-ghost btn-sm" data-click="contactPreset" data-arg="birthday"><i class="ph ph-sparkle" aria-hidden="true"></i>Compleanno</button>
+      <button class="btn btn-ghost btn-sm" data-click="contactPreset" data-arg="reminder"><i class="ph ph-bell-ringing" aria-hidden="true"></i>Promemoria appuntamento</button>
+      <button class="btn btn-ghost btn-sm" data-click="contactPreset" data-arg="recall"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i>Da richiamare</button>
+    </div>
     <div class="field" style="margin-top:14px">
       <label for="contact-msg">Messaggio (puoi modificarlo prima di inviarlo)</label>
       <textarea id="contact-msg" rows="5"></textarea>
@@ -824,6 +877,7 @@
     <div class="form-grid">
       <div class="field"><label for="cm-name">Nome e cognome</label><input type="text" id="cm-name" autocomplete="off"></div>
       <div class="field"><label for="cm-phone">Telefono (WhatsApp / SMS)</label><input type="tel" id="cm-phone" autocomplete="off"></div>
+      <div class="field span-2"><label for="cm-birthday">Compleanno</label><input type="date" id="cm-birthday"><span class="hint">Giorno e mese servono per gli auguri; l'anno solo per sapere l'età.</span></div>
       <div class="field span-2"><label for="cm-allergy">Allergie / note cute</label><input type="text" id="cm-allergy" placeholder="Nessuna"></div>
       <div class="field span-2"><label for="cm-formula">Formula colore / note tecniche</label><textarea id="cm-formula" rows="2" placeholder="Es. 40g 6.0 + 20g 6.35 Ox 20 vol (35 min)"></textarea></div>
       <div class="field span-2"><label for="cm-notes">Note sulla cliente</label><textarea id="cm-notes" rows="2" placeholder="Preferenze, abitudini, cose da ricordare"></textarea></div>
@@ -832,6 +886,21 @@
       <label><input type="checkbox" id="cm-gdpr"><span><strong>Consenso GDPR base:</strong> gestione appuntamenti e notifiche di servizio.</span></label>
       <label><input type="checkbox" id="cm-health"><span><strong>Consenso allergie/cute (art. 9 GDPR):</strong> necessario per annotare allergie e sensibilità.</span></label>
     </div>
+    <h3 class="card-h"><i class="ph ph-scissors" aria-hidden="true"></i>Abbonamenti <span class="muted small" id="cm-pass-info"></span></h3>
+    <div id="cm-passes"></div>
+    <details class="add-panel pass-add">
+      <summary><i class="ph ph-plus-circle" aria-hidden="true"></i>Nuovo abbonamento</summary>
+      <div class="add-body">
+        <div class="form-grid">
+          <div class="field span-2"><label for="ps-name">Nome dell'abbonamento</label><input type="text" id="ps-name" placeholder="Es. Carta 5 pieghe" autocomplete="off"></div>
+          <div class="field"><label for="ps-service">Servizio dal listino</label><select id="ps-service" data-change="passPick"></select></div>
+          <div class="field"><label for="ps-custom">Oppure scritto a mano</label><input type="text" id="ps-custom" placeholder="Es. Piega con ferro" autocomplete="off"></div>
+          <div class="field"><label for="ps-total">Sedute</label><input type="number" id="ps-total" min="1" max="50" step="1" value="5" inputmode="numeric"></div>
+          <div class="field"><label for="ps-price">Prezzo pagato (€)</label><input type="number" id="ps-price" min="0" step="0.5" value="50" inputmode="decimal"></div>
+        </div>
+        <button class="btn btn-primary" data-click="createPass"><i class="ph ph-check" aria-hidden="true"></i>Crea abbonamento</button>
+      </div>
+    </details>
     <h3 class="card-h"><i class="ph ph-images" aria-hidden="true"></i>Foto <span class="muted small" id="cm-photo-info"></span></h3>
     <div class="photos" id="cm-photos"></div>
     <h3 class="card-h"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i>Storico visite</h3>
@@ -839,8 +908,46 @@
     <div class="modal-foot">
       <button class="btn btn-danger" data-click="deleteCardClient"><i class="ph ph-trash" aria-hidden="true"></i>Elimina scheda</button>
       <span class="foot-gap"></span>
+      <button class="btn btn-outline" data-click="contactCardClient"><i class="ph ph-megaphone" aria-hidden="true"></i>Contatta</button>
       <button class="btn btn-outline" data-click="closeModal" data-arg="cli-modal">Annulla</button>
       <button class="btn btn-primary" data-click="saveClientCard"><i class="ph ph-check" aria-hidden="true"></i>Salva</button>
+    </div>
+  </div>
+</div>
+
+<!-- Pass with its QR: sent to the client as a JPEG, or shown in the salon -->
+<div class="modal-backdrop" id="pass-modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pass-title" style="max-width:560px">
+    <div class="modal-head">
+      <h2 id="pass-title">Abbonamento</h2>
+      <button class="btn-icon" data-click="closeModal" data-arg="pass-modal" aria-label="Chiudi" data-autofocus><i class="ph ph-x" aria-hidden="true"></i></button>
+    </div>
+    <div id="pass-body"></div>
+    <div class="modal-foot">
+      <button class="btn btn-danger" data-click="deletePass"><i class="ph ph-trash" aria-hidden="true"></i>Elimina</button>
+      <span class="foot-gap"></span>
+      <button class="btn btn-outline" data-click="downloadPassImage"><i class="ph ph-download-simple" aria-hidden="true"></i>Scarica immagine</button>
+      <button class="btn btn-primary" data-click="sharePassImage"><i class="ph ph-whatsapp-logo" aria-hidden="true"></i>Invia su WhatsApp</button>
+    </div>
+  </div>
+</div>
+
+<!-- Stamp a pass: scan the QR or type the code printed under it -->
+<div class="modal-backdrop" id="stamp-modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="stamp-title" style="max-width:500px">
+    <div class="modal-head">
+      <h2 id="stamp-title">Timbra un abbonamento</h2>
+      <button class="btn-icon" data-click="closeModal" data-arg="stamp-modal" aria-label="Chiudi" data-autofocus><i class="ph ph-x" aria-hidden="true"></i></button>
+    </div>
+    <p class="muted small" id="stamp-info"></p>
+    <div class="field" style="margin-top:12px">
+      <label for="stamp-code">Codice abbonamento</label>
+      <input type="text" id="stamp-code" maxlength="8" autocomplete="off" spellcheck="false" placeholder="Es. K7M2QP" data-input="stampCodeInput">
+    </div>
+    <p id="stamp-result" class="small" role="status"></p>
+    <div class="modal-foot">
+      <button class="btn btn-outline" id="stamp-close" data-click="closeStampPass" hidden><i class="ph ph-check-circle" aria-hidden="true"></i>Chiudi abbonamento</button>
+      <button class="btn btn-primary" id="stamp-go" data-click="stampByCode"><i class="ph ph-check" aria-hidden="true"></i>Timbra</button>
     </div>
   </div>
 </div>
@@ -958,6 +1065,7 @@
   </form>
 </div>
 
+<script src="/vendor/qrcode.js"></script>
 <script src="/common.js"></script>
 <script src="/offline.js"></script>
 <script src="/history.js"></script>

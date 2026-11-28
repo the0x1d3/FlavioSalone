@@ -1,0 +1,131 @@
+/* La pagina del QR degli abbonamenti: una carta sola, larga come un telefono, tutto centrato.
+   Usa i token di base.css. Anche al buio, perché ci si arriva dal telefono della cliente. */
+:root { --stamp-w: 400px; }
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #101012; --surface: #18181b; --surface-2: #222226; --text: #ececee; --muted: #a3a3ab;
+    --border: #2b2b30; --border-strong: #3f3f46; --accent: #e0668f; --accent-hover: #ea82a5;
+    --accent-soft: #361723; --accent-text: #f3a6c1; --on-accent: #1a0b11;
+    --ok: #5ad48a; --ok-soft: #12281a; --danger: #f58a80; --shadow: 0 1px 2px rgb(0 0 0 / .35), 0 8px 24px rgb(0 0 0 / .3);
+  }
+}
+
+body.stamp-page {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px calc(24px + env(safe-area-inset-bottom));
+  background: var(--bg);
+  color: var(--text);
+}
+
+.stamp-card {
+  width: 100%;
+  max-width: var(--stamp-w);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-surface);
+  box-shadow: var(--shadow);
+  padding: 24px 22px;
+}
+
+.stamp-brand {
+  font-size: .74rem;
+  font-weight: 600;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+  text-align: center;
+  margin-bottom: 4px;
+}
+.stamp-title {
+  font-size: 1.28rem;
+  font-weight: 650;
+  letter-spacing: -.01em;
+  text-align: center;
+  margin-bottom: 18px;
+}
+.stamp-card .muted { text-align: center; }
+
+/* Cliente e abbonamento: la riga grigia della carta */
+.stamp-box {
+  background: var(--surface-2);
+  border-radius: var(--r-control);
+  padding: 12px 14px;
+  text-align: center;
+  margin-bottom: 16px;
+}
+.stamp-box strong { display: block; font-size: 1rem; }
+.stamp-box span { display: block; font-size: .84rem; color: var(--muted); margin-top: 2px; }
+
+/* Il PIN: quattro caselle uguali, cifre al centro */
+.pin-field { margin-top: 18px; }
+.pin-label {
+  display: block;
+  font-size: .82rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-align: center;
+  margin-bottom: 8px;
+}
+.pin-row { display: flex; gap: 10px; }
+.pin-row input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 56px;
+  padding: 0;
+  text-align: center;
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  color: var(--text);
+}
+.pin-row input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.pin-row.wrong input { border-color: var(--danger); }
+.pin-row.wrong { animation: shake .28s var(--ease); }
+@keyframes shake { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+
+/* I pulsanti restano quelli dell'app: testo al centro, sempre */
+.btn-block { width: 100%; margin-top: 18px; }
+.stamp-note {
+  margin-top: 16px;
+  padding-left: 12px;
+  border-left: 2px solid var(--border-strong);
+  font-size: .82rem;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.stamp-error {
+  margin-top: 14px;
+  font-size: .86rem;
+  color: var(--danger);
+  text-align: center;
+}
+.stamp-error:empty { display: none; }
+
+/* Fatto: spunta tonda, conteggio, poi i dettagli */
+.ok-circle {
+  width: 72px;
+  height: 72px;
+  margin: 4px auto 14px;
+  border-radius: 50%;
+  background: var(--ok-soft);
+  color: var(--ok);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ok-circle svg { width: 34px; height: 34px; }
+.stamp-count { font-size: 1.22rem; font-weight: 650; text-align: center; }
+.stamp-left { font-size: .88rem; color: var(--muted); text-align: center; margin-top: 4px; margin-bottom: 16px; }
+
+@media (max-width: 359px) {
+  .pin-row { gap: 8px; }
+  .pin-row input { height: 50px; font-size: 1.3rem; }
+  .stamp-card { padding: 20px 16px; }
+}

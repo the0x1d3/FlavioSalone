@@ -12,6 +12,7 @@ const { default: login } = await import('../api/login.js');
 const { default: data } = await import('../api/data.js');
 const { default: pub } = await import('../api/public.js');
 const { default: calendar } = await import('../api/calendar.js');
+const { default: stamp } = await import('../api/stamp.js');
 const { romeNow } = await import('../api/_lib.js');
 
 function call(handler, { method = 'GET', query = {}, body, cookie, ip = '10.0.0.1' } = {}) {
@@ -109,6 +110,9 @@ test('settings are validated before reaching the public page', async () => {
   const bad = { ...(await call(data, { cookie })).body.config, openTime: '<img src=x onerror=alert(1)>' };
   assert.equal((await call(data, { method: 'PUT', cookie, body: { col: 'config', item: bad } })).status, 400);
   assert.equal((await call(data, { method: 'POST', cookie, body: { config: { closedDays: [9] } } })).status, 400);
+  const cfg = (await call(data, { cookie })).body.config;
+  assert.equal((await call(data, { method: 'PUT', cookie, body: { col: 'config', item: { ...cfg, logo: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=' } } })).status, 400);
+  assert.equal((await call(data, { method: 'PUT', cookie, body: { col: 'config', item: { ...cfg, logo: 'data:image/png;base64,iVBORw0KGgo=' } } })).status, 200);
 });
 
 test('login: 5 wrong passwords per IP, then blocked for 15 minutes', async () => {
@@ -293,4 +297,85 @@ test('booking page: calendar file for the client, built from the price list', as
   assert.ok(body.includes('DESCRIPTION:Servizi: Piega Classica\\nTotale indicativo: € 18'));
   assert.ok(body.includes('BEGIN:VALARM\r\nTRIGGER:-PT120M'), 'reminder 2 hours before');
   assert.ok(!body.includes('X-WR-CALNAME'), 'a single event, not a calendar to subscribe');
+});
+
+// ---------- Timbratura dal QR: PIN del salone, cookie di 30 giorni ----------
+// Un accesso nuovo: i test qui sopra hanno già revocato le sessioni ("esci da tutti i dispositivi").
+let admin2;
+const asOwner = async () => {
+  if (!admin2) admin2 = (await call(login, { method: 'POST', ip: '10.9.8.7', body: { password: process.env.ADMIN_PASSWORD } })).headers['set-cookie'].split(';')[0];
+  return admin2;
+};
+
+test('PIN di timbratura: solo il titolare lo imposta', async () => {
+  const c2 = await asOwner();
+  assert.equal((await call(stamp, { method: 'GET' })).status, 401);
+  assert.equal((await call(stamp, { method: 'PUT', body: { pin: '1234' } })).status, 401);
+  assert.equal((await call(stamp, { method: 'PUT', body: { pin: '123' }, cookie: c2 })).status, 400); // 3 cifre
+  assert.equal((await call(stamp, { method: 'PUT', body: { pin: 'abcd' }, cookie: c2 })).status, 400);
+  assert.equal((await call(stamp, { method: 'PUT', body: { pin: '4821' }, cookie: c2 })).status, 200);
+  assert.deepEqual((await call(stamp, { cookie: c2 })).body, { pin: true });
+});
+
+test('timbratura dal QR: PIN sbagliato, poi seduta a prezzo zero, poi un tocco solo', async () => {
+  const c2 = await asOwner();
+  const put = (body) => call(data, { method: 'PUT', cookie: c2, body });
+  assert.equal((await put({ col: 'clients', item: { id: 900001, name: 'Anna QR', phone: '3339998877' } })).status, 200);
+  assert.equal((await put({
+    col: 'passes',
+    item: { id: 900002, clientId: 900001, name: 'Carta 2', service: 'Piega', total: 2, price: 40, code: 'QR0001', used: [], status: 'active', created: '2026-11-28' },
+  })).status, 200);
+
+  // Prima del PIN la pagina non sa niente della cliente: solo il salone e se il PIN c'è.
+  const peek = await call(stamp, { query: { code: 'QR0001' } });
+  assert.equal(peek.status, 200);
+  assert.equal(peek.body.pin, true);
+  assert.equal(peek.body.trusted, false);
+  assert.equal(peek.body.closed, false);
+  assert.equal(peek.body.name, undefined);
+
+  assert.equal((await call(stamp, { method: 'POST', ip: '10.9.9.1', body: { code: 'QR0001', pin: '0000' } })).status, 401);
+  const ok = await call(stamp, { method: 'POST', ip: '10.9.9.2', body: { code: 'QR0001', pin: '4821' } });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.name, 'Anna QR');
+  assert.equal(ok.body.used, 1);
+  assert.equal(ok.body.left, 1);
+  assert.equal(ok.body.finished, false);
+  const remembered = ok.headers['set-cookie'].split(';')[0];
+  assert.match(remembered, /^sp_stamp=/);
+
+  // Il telefono è riconosciuto: la seconda volta nessun PIN. Due sedute lo stesso giorno sono volute (cliente con
+  // un'amica): non c'è un limite giornaliero, quindi il conteggio dell'abbonamento è l'unico freno.
+  const again = await call(stamp, { method: 'POST', ip: '10.9.9.3', cookie: remembered, body: { code: 'QR0001' } });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.used, 2);
+  assert.equal(again.body.finished, true);
+
+  // Le sedute sono visite vere in agenda, a prezzo zero.
+  const all = (await call(data, { cookie: c2 })).body;
+  const visits = all.appointments.filter((a) => a.source === 'abbonamento' && a.clientId === 900001);
+  assert.equal(visits.length, 2);
+  assert.equal(visits[0].price, 0);
+  assert.equal(visits[0].date, romeNow().date);
+  assert.match(visits[0].notes, /\(1\/2\)/);
+  assert.equal(all.passes.find((p) => p.code === 'QR0001').used.length, 2);
+
+  // Abbonamento finito: niente terza seduta, nemmeno dal telefono riconosciuto.
+  assert.equal((await call(stamp, { method: 'POST', ip: '10.9.9.4', cookie: remembered, body: { code: 'QR0001' } })).status, 409);
+
+  // Cambiare il PIN dimentica i telefoni già riconosciuti: il cookie vecchio non vale più niente.
+  assert.equal((await call(stamp, { method: 'PUT', cookie: c2, body: { pin: '9931' } })).status, 200);
+  const stale = await call(stamp, { method: 'POST', ip: '10.9.9.7', cookie: remembered, body: { code: 'QR0001' } });
+  assert.equal(stale.status, 401); // PIN richiesto di nuovo, non 409: il cookie non vale più
+  assert.equal((await call(stamp, { method: 'PUT', cookie: c2, body: { pin: '4821' } })).status, 200);
+
+  // Un codice che non esiste non timbra.
+  assert.equal((await call(stamp, { method: 'POST', ip: '10.9.9.5', body: { code: 'NOPE99', pin: '4821' } })).status, 404);
+});
+
+test('senza PIN il QR non timbra', async () => {
+  const c2 = await asOwner();
+  assert.equal((await call(stamp, { method: 'DELETE', cookie: c2 })).status, 200);
+  assert.equal((await call(stamp, { cookie: c2 })).body.pin, false);
+  assert.equal((await call(stamp, { method: 'POST', ip: '10.9.9.6', body: { code: 'QR0001', pin: '4821' } })).status, 409);
 });

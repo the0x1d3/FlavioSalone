@@ -35,13 +35,19 @@ function toast(msg, kind) {
 // While a dialog is open the rest of the page is inert (Tab, clicks and screen readers stay inside it); closing it gives
 // focus back to the control that opened it. The new-booking notice and the toast stay usable above everything.
 const openers = {};
+// Dialogs opened one from another (es. "Contatta" dalla scheda cliente) stack in opening order: the last one opened
+// is always on top, whatever its position in the page.
+const modalStack = [];
+const restack = () => modalStack.forEach((mid, i) => { $(mid).style.zIndex = String(100 + i); });
 function syncInert() {
-  const top = [...document.querySelectorAll('.modal-backdrop.open')].pop();
+  const top = modalStack.length ? $(modalStack[modalStack.length - 1]) : null;
   for (const el of document.body.children) el.inert = !!top && el !== top && !el.matches('#booking-alert, .toast');
 }
 function openModal(id) {
   if (!$(id).classList.contains('open')) openers[id] = document.activeElement;
   $(id).classList.add('open');
+  if (!modalStack.includes(id)) modalStack.push(id);
+  restack();
   syncInert();
   document.body.style.overflow = 'hidden';
   // data-autofocus: dialogs mostly read (client card) focus the close button, so phones do not pop up the keyboard
@@ -50,6 +56,10 @@ function openModal(id) {
 function closeModal(id) {
   if (!$(id).classList.contains('open')) return;
   $(id).classList.remove('open');
+  const at = modalStack.indexOf(id);
+  if (at >= 0) modalStack.splice(at, 1);
+  $(id).style.zIndex = '';
+  restack();
   syncInert();
   if (!document.querySelector('.modal-backdrop.open')) document.body.style.overflow = '';
   if (openers[id]?.isConnected) openers[id].focus({ preventScroll: true });
@@ -90,7 +100,7 @@ actions.click.setTheme = (el) => {
 };
 markTheme();
 document.addEventListener('keydown', (e) => {
-  const open = [...document.querySelectorAll('.modal-backdrop.open')].pop();
+  const open = modalStack.length ? $(modalStack[modalStack.length - 1]) : null;
   if (e.key === 'Escape' && open && !open.dataset.locked) closeModal(open.id);
 });
 

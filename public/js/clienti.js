@@ -97,6 +97,7 @@ function renderClients() {
           ${allergy ? `<span class="badge badge-danger"><i class="ph ph-warning" aria-hidden="true"></i>${esc(c.allergy)}</span>` : ''}
           ${c.gdprConsent ? `<span class="badge badge-ok"><i class="ph ph-shield-check" aria-hidden="true"></i>GDPR ${esc(fmtDate(c.gdprDate))}</span>` : '<span class="badge badge-warn"><i class="ph ph-shield-warning" aria-hidden="true"></i>Consenso GDPR mancante</span>'}
           ${c.source === 'web' ? '<span class="badge badge-accent"><i class="ph ph-globe-simple" aria-hidden="true"></i>Web</span>' : ''}
+          ${birthdayBadge(c)}
         </div>
         <p class="note formula"><i class="ph ph-palette" aria-hidden="true"></i><span>${esc(c.formula || 'Nessuna formula registrata')}</span></p>
       </div>
@@ -110,6 +111,7 @@ function renderClients() {
                     : empty('ph-users', 'Archivio vuoto', 'Registra la prima cliente qui sopra, o importa un file CSV. Le clienti che prenotano online vengono aggiunte da sole.'));
   updateClientBulk();
   renderRecall();
+  renderBirthdays();
 }
 
 function addClient() {
@@ -172,6 +174,61 @@ function markRecalled(id) {
   renderRecall();
 }
 
+// ---------- Compleanni ----------
+// The birthday lives in the client's card (a full date; only day and month are used). Around that day the client
+// shows up in "Compleanni in arrivo" with the message of wishes already written and the salon's discount.
+const BD_DEFAULT = { enabled: true, days: 7, discount: 20 };
+const bdCfg = () => ({ ...BD_DEFAULT, ...(db.config.birthday || {}) });
+const birthdayParts = (c) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(c.birthday || '');
+  return m ? { y: Number(m[1]), m: Number(m[2]), d: Number(m[3]) } : null;
+};
+const birthdayLabel = (c) => {
+  const p = birthdayParts(c);
+  return p ? dayLabel(`${p.y}-${pad(p.m)}-${pad(p.d)}`, { day: 'numeric', month: 'long' }) : '';
+};
+// Days from today to the next recurrence (0 = today), or null when the card has no birthday.
+function daysToBirthday(c) {
+  const p = birthdayParts(c);
+  if (!p) return null;
+  const today = new Date(todayStr() + 'T12:00');
+  const next = new Date(today.getFullYear(), p.m - 1, p.d, 12);
+  if (localDate(next) < todayStr()) next.setFullYear(today.getFullYear() + 1);
+  return Math.round((next - today) / 864e5);
+}
+// Message of wishes with the salon's discount: the price in the agenda is never changed automatically.
+function birthdayText(c) {
+  const { enabled, days, discount } = bdCfg(), first = c.name.trim().split(/\s+/)[0], when = birthdayLabel(c);
+  if (!when) return `Ciao ${first}! Ti scriviamo da ${db.config.salonName}: `;
+  const off = enabled && discount ? ` Hai il ${discount}% di sconto su un servizio o un prodotto, valido da ${days} giorni prima a ${days} giorni dopo.` : '';
+  return `Ciao ${first}! ${cap(when)} è il tuo compleanno: tantissimi auguri da ${db.config.salonName}!${off} Ti aspettiamo!`;
+}
+function birthdayBadge(c) {
+  const { enabled, days } = bdCfg(), left = daysToBirthday(c);
+  if (!enabled || left === null || left > days) return '';
+  return `<span class="badge badge-accent"><i class="ph ph-sparkle" aria-hidden="true"></i>${left === 0 ? 'Compleanno oggi' : `Compleanno ${esc(birthdayLabel(c).replace(/ \d{4}$/, ''))}`}</span>`;
+}
+function renderBirthdays() {
+  const { enabled, days, discount } = bdCfg();
+  const list = enabled
+    ? db.clients.map((c) => ({ c, left: daysToBirthday(c) })).filter((x) => x.left !== null && x.left <= days).sort((a, b) => a.left - b.left)
+    : [];
+  $('birthdays').hidden = !list.length;
+  $('bd-count').textContent = list.length;
+  $('bd-hint').textContent = discount ? `Sconto ${discount}% valido ${days} giorni prima e dopo` : 'Solo auguri, senza sconto';
+  $('bd-list').innerHTML = list.map(({ c, left }) => `
+    <div class="row rem">
+      <span class="avatar" aria-hidden="true">${esc(initials(c.name))}</span>
+      <div class="row-main">
+        <div class="row-title"><button class="link" data-click="openClientCard" data-id="${c.id}">${esc(c.name)}</button></div>
+        <span class="row-sub">${esc(cap(birthdayLabel(c)))} · ${left === 0 ? 'oggi' : left === 1 ? 'domani' : `tra ${left} giorni`}${discount ? ` · sconto ${discount}%` : ''}</span>
+      </div>
+      <div class="row-actions">
+        ${c.phone ? `<button class="btn btn-outline btn-sm" data-click="contactClientBirthday" data-id="${c.id}"><i class="ph ph-sparkle" aria-hidden="true"></i>Auguri</button>` : ''}
+      </div>
+    </div>`).join('');
+}
+
 // ---------- Scheda cliente ----------
 let cardPhotos = [], openPhotoItem = null;
 const cardId = () => Number($('cm-id').value);
@@ -191,6 +248,7 @@ function openClientCard(id) {
     <div><span class="metric-val num">${past[0] ? esc(fmtDate(past[0].date).slice(0, 6) + past[0].date.slice(2, 4)) : 'Mai'}</span><span class="metric-lbl">ultima visita</span></div>`;
   $('cm-name').value = c.name;
   $('cm-phone').value = c.phone || '';
+  $('cm-birthday').value = c.birthday || '';
   $('cm-allergy').value = c.allergy && c.allergy.toLowerCase() !== 'nessuna' ? c.allergy : '';
   $('cm-formula').value = c.formula || '';
   $('cm-notes').value = c.notes || '';
@@ -206,6 +264,7 @@ function openClientCard(id) {
   $('cm-history').innerHTML = [...next.map((a) => visit(a, true)), ...past.map((a) => visit(a))].join('')
     || '<p class="muted small">Ancora nessuna visita registrata.</p>';
   // Photos are fetched only when the card opens, so the main load stays light.
+  renderPasses();
   cardPhotos = [];
   renderPhotos('caricamento...');
   openModal('cli-modal');
@@ -221,7 +280,8 @@ function saveClientCard() {
   if (!name) return toast('Inserisci il nome della cliente', 'error');
   if (allergy && !$('cm-health').checked) return toast('Per annotare allergie serve il consenso art. 9', 'error');
   Object.assign(c, {
-    name, phone: $('cm-phone').value.trim(), allergy: allergy || 'Nessuna', formula: $('cm-formula').value.trim(), notes: $('cm-notes').value.trim(),
+    name, phone: $('cm-phone').value.trim(), birthday: $('cm-birthday').value || '',
+    allergy: allergy || 'Nessuna', formula: $('cm-formula').value.trim(), notes: $('cm-notes').value.trim(),
     gdprConsent: gdpr, healthConsent: $('cm-health').checked, gdprDate: gdpr && !c.gdprConsent ? todayStr() : c.gdprDate,
   });
   persist('clients', c).then((r) => r && toast('Scheda salvata'));
@@ -306,6 +366,258 @@ function deletePhoto() {
     .catch((e) => toast(isNetwork(e) ? 'Serve la connessione per eliminare le foto' : e.message, 'error'));
 }
 
+// ---------- Abbonamenti ----------
+// A pass is a number of sessions of one service, paid once. Each stamp is also a visit at price 0 in the agenda.
+const PASS_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I, O, 0, 1: they get misread when typed by hand
+const passUsed = (p) => (p.used || []).length;
+const passFull = (p) => passUsed(p) >= Number(p.total);
+function passCode() {
+  const a = crypto.getRandomValues(new Uint8Array(6));
+  return [...a].map((n) => PASS_CHARS[n % PASS_CHARS.length]).join('');
+}
+
+function renderPasses() {
+  const id = cardId();
+  const list = (db.passes || []).filter((p) => p.clientId === id).sort((a, b) => String(b.created).localeCompare(String(a.created)));
+  $('cm-pass-info').textContent = list.length ? `${list.length} in scheda` : 'nessuno';
+  $('cm-passes').innerHTML = list.map((p) => {
+    const done = passFull(p), closed = p.status === 'closed';
+    const badge = done ? `<span class="badge badge-ok">${closed ? 'Chiuso' : 'Finito'}</span>`
+      : `<span class="badge badge-accent">${passUsed(p)} di ${p.total}</span>`;
+    return `
+    <div class="row pass${closed ? ' pass-closed' : ''}">
+      <div class="row-main">
+        <div class="row-title"><strong>${esc(p.name)}</strong>${badge}</div>
+        <p class="muted small">${esc(p.service)} · codice <strong>${esc(p.code)}</strong> · ${euro(p.price)} · dal ${esc(fmtDate(p.created))}</p>
+      </div>
+      <div class="row-actions">
+        <button class="btn btn-outline btn-sm" data-click="openPass" data-id="${p.id}"><i class="ph ph-identification-card" aria-hidden="true"></i>QR</button>
+        ${closed ? '' : `<button class="btn btn-ghost btn-sm" data-click="openStamp" data-id="${p.id}"><i class="ph ph-check" aria-hidden="true"></i>Timbra</button>`}
+        ${done && !closed ? `<button class="btn btn-ghost btn-sm" data-click="closePass" data-id="${p.id}"><i class="ph ph-x" aria-hidden="true"></i>Chiudi</button>` : ''}
+      </div>
+    </div>`;
+  }).join('') || '<p class="muted small">Nessun abbonamento. Creane uno qui sotto quando una cliente paga una carta di più sedute.</p>';
+  // The service list comes from the price list; writing it by hand is for what is not in the listino.
+  const sel = $('ps-service'), keep = sel.value;
+  sel.innerHTML = '<option value="">Scrivi a mano…</option>' + (db.services || [])
+    .map((s) => `<option value="${esc(s.name)}">${esc(s.name)} · ${euro(s.price)}</option>`).join('');
+  sel.value = keep;
+}
+
+function createPass() {
+  const c = db.clients.find((x) => x.id === cardId());
+  if (!c) return toast('Riapri la scheda cliente', 'error');
+  const total = Number($('ps-total').value), price = Number($('ps-price').value || 0);
+  const service = ($('ps-custom').value.trim() || $('ps-service').value || '').trim();
+  if (!service) return toast('Scegli il servizio dal listino o scrivilo a mano', 'error');
+  if (!Number.isInteger(total) || total < 1 || total > 50) return toast('Le sedute vanno da 1 a 50', 'error');
+  if (!(price >= 0)) return toast('Controlla il prezzo pagato', 'error');
+  const name = $('ps-name').value.trim() || `${total} ${service}`;
+  let code = passCode();
+  while ((db.passes || []).some((p) => p.code === code)) code = passCode();
+  const p = { id: newId(), clientId: c.id, name, service, total, price, code, used: [], status: 'active', created: todayStr() };
+  db.passes.push(p);
+  persist('passes', p).then((r) => r && toast('Abbonamento creato'));
+  $('ps-name').value = ''; $('ps-custom').value = ''; $('ps-service').value = '';
+  renderPasses();
+  openPass(p.id);
+}
+
+let currentPass = null, currentBlob = null;
+function openPass(id) {
+  const p = (db.passes || []).find((x) => x.id === id);
+  if (!p) return;
+  currentPass = p;
+  currentBlob = null;
+  passImage(p).then((b) => { if (currentPass?.id === p.id) currentBlob = b; }).catch(() => {});
+  const c = db.clients.find((x) => x.id === p.clientId) || {};
+  const logo = db.config.logo ? `<img class="qr-logo" src="${esc(db.config.logo)}" alt="">` : '';
+  $('pass-title').textContent = p.name;
+  $('pass-body').innerHTML = `
+    <div class="pass-card">
+      <div class="pass-qr">${qrSvg(passLink(p.code))}${logo}</div>
+      <div class="pass-details">
+        <p class="muted small">${esc(c.name || '')}</p>
+        <p><strong>${esc(p.service)}</strong></p>
+        <p class="muted small">${passUsed(p)} di ${p.total} sedute fatte${p.status === 'closed' ? ' · chiuso' : ''}</p>
+        <p class="pass-code num">${esc(p.code)}</p>
+        <p class="muted small">La cliente inquadra il QR con la fotocamera e timbra da sola col PIN del salone: ogni seduta finisce in agenda come visita a prezzo zero. Il codice scritto sotto serve quando il telefono non legge.</p>
+      </div>
+    </div>`;
+  openModal('pass-modal');
+}
+
+// QR: dentro c'è il link alla pagina di timbratura, così la fotocamera del telefono lo apre con un tocco.
+// Il codice scritto sotto è lo stesso link in chiaro, per quando la fotocamera non legge.
+// Livello H: corregge fino al 30%, quindi il logo al centro non rompe il codice.
+const passLink = (code) => `${location.origin}/timbra/${code}`;
+function makeQr(text) { const q = qrcode(0, 'H'); q.addData(text); q.make(); return q; }
+const qrSvg = (text) => makeQr(text).createSvgTag(4, 2);
+const fitText = (ctx, text, max) => { let t = String(text || ''); while (t.length > 1 && ctx.measureText(t).width > max) t = t.slice(0, -1); return t; };
+
+// JPEG card for WhatsApp: the salon sends the image, nothing to print.
+async function passImage(p) {
+  // The card is white for WhatsApp and for printing, so it keeps the light palette even when the app is on dark.
+  const ink = '#18181b', muted = '#5f5f67', accent = '#b02a5b', soft = '#fbe9f0';
+  const c = db.clients.find((x) => x.id === p.clientId) || {};
+  const cv = Object.assign(document.createElement('canvas'), { width: 760, height: 1080 }), ctx = cv.getContext('2d');
+  const font = (weight, size) => `${weight} ${size}px Geist, system-ui, sans-serif`;
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 760, 1080);
+  ctx.fillStyle = accent; ctx.fillRect(0, 0, 760, 12);
+  ctx.fillStyle = soft; ctx.fillRect(0, 12, 760, 128);
+  ctx.fillStyle = accent; ctx.font = font(600, 25);
+  ctx.fillText(fitText(ctx, (db.config.salonName || 'Salone').toUpperCase(), 664), 48, 74);
+  ctx.fillStyle = muted; ctx.font = font(400, 19);
+  ctx.fillText('Abbonamento', 48, 108);
+  ctx.fillStyle = ink; ctx.font = font(600, 38);
+  ctx.fillText(fitText(ctx, c.name || 'Cliente', 664), 48, 214);
+  ctx.fillStyle = muted; ctx.font = font(400, 25);
+  ctx.fillText(fitText(ctx, p.service, 664), 48, 254);
+  // No session count on the image: the card is printed or forwarded once, so a number baked into it would be wrong by the next visit.
+  // The count stays where it updates itself: the pass card on screen and the client's stamp page.
+  // onload instead of img.decode(): on Chrome the decode promise of a detached data: GIF never settles.
+  const img = new Image();
+  await new Promise((r) => { img.onload = r; img.onerror = r; img.src = makeQr(passLink(p.code)).createDataURL(16, 2); });
+  const qs = 440, qx = (760 - qs) / 2;
+  ctx.strokeStyle = '#e4e4e7'; ctx.lineWidth = 2; ctx.strokeRect(qx - 16, 320, qs + 32, qs + 32);
+  ctx.drawImage(img, qx, 336, qs, qs);
+  if (db.config.logo) {
+    const lg = new Image();
+    await new Promise((r) => { lg.onload = r; lg.onerror = r; lg.src = db.config.logo; });
+    // The logo goes in whole, so it gets a clean area of its own: the modules behind it are wiped and the drawing
+    // sits on white, the way a logo sits on a card. A disc would clip the ring of text around the emblem.
+    const ls = Math.round(qs * 0.34), lx = 380 - ls / 2, ly = 336 + qs / 2 - ls / 2, pad = Math.round(ls * 0.04);
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(lx - pad, ly - pad, ls + pad * 2, ls + pad * 2, Math.round(ls * 0.12));
+    else ctx.rect(lx - pad, ly - pad, ls + pad * 2, ls + pad * 2);
+    ctx.fill();
+    ctx.drawImage(lg, lx, ly, ls, ls);
+  }
+  ctx.textAlign = 'center';
+  ctx.fillStyle = ink; ctx.font = '600 44px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillText(p.code.split('').join(' '), 380, 898);
+  ctx.fillStyle = muted; ctx.font = font(400, 20);
+  ctx.fillText('Inquadra il QR con la fotocamera del telefono', 380, 946);
+  ctx.fillText('e inserisci il PIN del salone', 380, 976);
+  ctx.textAlign = 'left';
+  return new Promise((res) => cv.toBlob(res, 'image/jpeg', 0.92));
+}
+
+const passFileName = (p) => `abbonamento-${p.code}.jpg`;
+// A data: URL instead of blob:, which the page's Content-Security-Policy blocks.
+function downloadImage(blob, name) {
+  const fr = new FileReader();
+  fr.onload = () => {
+    const a = Object.assign(document.createElement('a'), { href: fr.result, download: name });
+    document.body.append(a); a.click(); a.remove();
+  };
+  fr.readAsDataURL(blob);
+}
+// «Invia su WhatsApp» opens the phone's share sheet with the JPEG inside, so it can go straight to the client.
+async function sendPass(kind) {
+  const p = currentPass;
+  if (!p) return;
+  let blob = currentBlob;
+  if (!blob) { toast('Preparo l\'immagine…'); blob = await passImage(p); currentBlob = blob; }
+  if (kind === 'share') {
+    const file = new File([blob], passFileName(p), { type: 'image/jpeg' });
+    if (navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: p.name }); return; }
+      catch (e) { if (e.name === 'AbortError') return; }
+    }
+    downloadImage(blob, file.name);
+    return toast('Immagine salvata: allega il file su WhatsApp');
+  }
+  downloadImage(blob, passFileName(p));
+  toast('Immagine salvata');
+}
+
+// ---------- Timbrature ----------
+let stampPassId = null;
+function stampSay(msg, bad) {
+  $('stamp-result').textContent = msg;
+  $('stamp-result').className = 'small ' + (bad ? 'error-text' : 'muted');
+}
+// With every session done there is nothing left to type: the only useful action is closing the pass.
+function stampDone(on) {
+  $('stamp-code').parentElement.hidden = on;
+  $('stamp-go').hidden = on;
+  $('stamp-close').hidden = !on;
+  $('stamp-close').className = 'btn ' + (on ? 'btn-primary' : 'btn-outline');
+}
+function openStamp(id) {
+  const p = (db.passes || []).find((x) => x.id === id);
+  if (!p) return toast('Abbonamento non trovato', 'error');
+  stampPassId = p.id;
+  const c = db.clients.find((x) => x.id === p.clientId);
+  $('stamp-code').value = '';
+  $('stamp-title').textContent = 'Timbra: ' + p.name;
+  $('stamp-info').textContent = `${c ? c.name + ' · ' : ''}${passUsed(p)} di ${p.total} sedute fatte.`;
+  stampDone(passFull(p) || p.status === 'closed');
+  stampSay('');
+  openModal('stamp-modal');
+}
+function stampByCode() {
+  const code = $('stamp-code').value.trim().toUpperCase();
+  // Opened from a client card the pass is already known: an empty field stamps that one, a typed code picks another.
+  const p = (db.passes || []).find(code ? (x) => x.code === code : (x) => x.id === stampPassId);
+  if (!p) return stampSay(code ? 'Codice non trovato: controlla le lettere sotto il QR.' : 'Abbonamento non trovato.', true);
+  stampPassId = p.id;
+  stampPass(p);
+}
+function stampPass(p) {
+  const c = db.clients.find((x) => x.id === p.clientId);
+  if (!c) return stampSay('La scheda della cliente non c\'è più.', true);
+  if (p.status === 'closed') { stampDone(true); return stampSay('Questo abbonamento è chiuso.', false); }
+  const used = passUsed(p);
+  if (used >= Number(p.total)) { stampDone(true); return stampSay('Abbonamento finito: sono state fatte tutte le sedute. Puoi chiuderlo qui.', false); }
+  // A stamp is a real visit: same agenda and history, price 0 because it was paid with the pass.
+  const time = nowHHMM();
+  const svc = (db.services || []).find((s) => String(s.name).toLowerCase() === String(p.service).toLowerCase());
+  const duration = Number(svc?.duration) || 30;
+  const visit = {
+    id: newId(), clientId: c.id, clientName: c.name, phone: c.phone || '',
+    date: todayStr(), time, end: addMin(time, duration), duration, services: [p.service], price: 0,
+    notes: `Abbonamento ${p.name} (${used + 1}/${p.total})`, source: 'abbonamento', createdAt: new Date().toISOString(),
+  };
+  p.used = [...(p.used || []), { date: visit.date, time, apptId: visit.id }];
+  db.appointments.push(visit);
+  persist('appointments', visit);
+  persist('passes', p).then((r) => r && toast(`Timbrata ${used + 1} di ${p.total}`));
+  const left = Number(p.total) - (used + 1);
+  stampDone(left === 0);
+  const done = `Timbrata ${used + 1} di ${p.total}: abbonamento finito! Puoi chiuderlo qui.`;
+  const rest = `Timbrata ${used + 1} di ${p.total}. ${left === 1 ? 'Resta 1 seduta.' : `Restano ${left} sedute.`}`;
+  stampSay(left ? rest : done, false);
+  $('stamp-code').value = '';
+  $('stamp-info').textContent = `${c.name} · ${used + 1} di ${p.total} sedute fatte.`;
+  renderPasses();
+  renderAgenda();
+  renderClients();
+}
+function closePass(id) {
+  const p = (db.passes || []).find((x) => x.id === id);
+  if (!p) return;
+  if (!confirm(`Chiudere l'abbonamento "${p.name}"? Resta nella scheda come chiuso.`)) return;
+  p.status = 'closed';
+  p.closedAt = todayStr();
+  persist('passes', p).then((r) => r && toast('Abbonamento chiuso'));
+  renderPasses();
+  if (currentPass?.id === p.id) closeModal('pass-modal');
+}
+// Removing a pass for good: a wrong one, or two created by mistake. The visits it already stamped stay in the agenda.
+function deletePass() {
+  const p = currentPass;
+  if (!p) return;
+  if (!confirm(`Eliminare l'abbonamento "${p.name}"? Il QR smette di funzionare. Le visite già timbrate restano in agenda.`)) return;
+  db.passes = (db.passes || []).filter((x) => x.id !== p.id);
+  drop('passes', p.id);
+  currentPass = null; currentBlob = null;
+  closeModal('pass-modal');
+  renderPasses();
+  toast('Abbonamento eliminato');
+}
 // ---------- Actions (data-click & co. in index.html and in the templates above, see common.js) ----------
 Object.assign(actions.click, {
   addClient, toggleNoPhone, exportClientsCsv, deleteSelectedClients, saveClientCard, closePhoto, deletePhoto,
@@ -314,6 +626,8 @@ Object.assign(actions.click, {
   openClientCard: (el) => openClientCard(Number(el.dataset.id)),
   deleteCardClient: () => deleteClient(cardId()),
   contactClient: (el) => openContact(Number(el.dataset.id)),
+  contactClientBirthday: (el) => openContact(Number(el.dataset.id), null, false, 'birthday'),
+  contactCardClient: () => openContact(cardId()),
   contactRecall: (el) => openContact(Number(el.dataset.id), null, true),
   markRecalled: (el) => markRecalled(Number(el.dataset.id)),
   openPhoto: (el) => openPhoto(Number(el.dataset.id)),
@@ -323,4 +637,16 @@ Object.assign(actions.change, {
   selectAllClients: (el) => selectAllClients(el.checked),
   toggleClientSel: (el) => toggleClientSel(Number(el.dataset.id), el),
 });
+Object.assign(actions.click, {
+  createPass,
+  openPass: (el) => openPass(Number(el.dataset.id)),
+  openStamp: (el) => openStamp(Number(el.dataset.id)),
+  stampByCode, closeStampPass: () => closePass(stampPassId),
+  closePass: (el) => closePass(Number(el.dataset.id)),
+  deletePass,
+  sharePassImage: () => sendPass('share'),
+  downloadPassImage: () => sendPass('download'),
+});
+actions.change.passPick = () => { $('ps-custom').value = ''; };
+actions.input.stampCodeInput = (el) => { el.value = el.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); };
 actions.input.renderClients = renderClients;

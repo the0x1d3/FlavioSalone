@@ -1,6 +1,24 @@
 // ---------- Novità ----------
 // Newest first. Add an entry at every update: it pops up once on each device, then stays under "Novità".
 const NEWS = [
+  { v: '1.19', date: '28 novembre 2026', title: 'La cliente timbra da sola col QR', items: [
+    ['ph-identification-card', "Il QR dell'abbonamento ora è un link: la cliente lo inquadra con la fotocamera del telefono, lo tocca, mette il PIN e la seduta è timbrata. Nessuna app da installare."],
+    ['ph-lock-simple', 'Il PIN lo scegli tu in Impostazioni, riquadro "PIN per timbrare gli abbonamenti": è uno solo per tutto il salone, lo cambi quando vuoi. Su quel telefono resta ricordato per 30 giorni.'],
+    ['ph-check-circle', "La seduta entra in agenda come le altre, a prezzo zero con la nota dell'abbonamento. Il pulsante Timbra dal gestionale resta, con il codice scritto sotto il QR."],
+  ] },
+  { v: '1.18', date: '28 novembre 2026', title: 'Il logo del salone al centro del QR', items: [
+    ['ph-identification-card', "In Impostazioni, nel riquadro \"Dati del salone e orari\", carichi il logo del salone: compare al centro del QR degli abbonamenti, sia in quello a schermo sia nell'immagine che mandi alla cliente."],
+    ['ph-check-circle', 'Il codice a sei lettere resta scritto sotto, quindi si timbra lo stesso anche se il telefono non riesce a leggere il QR.'],
+  ] },
+  { v: '1.17', date: '28 novembre 2026', title: 'Abbonamenti con QR e timbrature', items: [
+    ['ph-scissors', "Nella scheda della cliente crei un abbonamento: quante sedute, quale servizio (dal listino o scritto a mano) e quanto è stato pagato. Ogni abbonamento ha il suo QR e un codice da mostrare in salone."],
+    ['ph-identification-card', "Il QR lo mandi alla cliente su WhatsApp come immagine (o lo stampi). Sotto c'è sempre il codice a sei lettere: in salone si può anche solo leggere quello."],
+    ['ph-check-circle', 'Ogni seduta la timbri con Timbra: viene registrata come visita a prezzo zero e scalata dall\'abbonamento. All\'ultima seduta compare "Abbonamento finito" e puoi chiuderlo.'],
+  ] },
+  { v: '1.16', date: '28 novembre 2026', title: 'Compleanno e messaggi pronti per ogni cliente', items: [
+    ['ph-sparkle', "Nella scheda della cliente c'è il campo del compleanno. Nelle settimane intorno al giorno la trovi in \"Compleanni in arrivo\" (Schede clienti) con il messaggio di auguri già scritto e lo sconto che decidi tu in Impostazioni."],
+    ['ph-megaphone', "Dalla scheda cliente il pulsante \"Contatta\" apre il messaggio con i testi pronti: libero, auguri di compleanno, promemoria dell'appuntamento o richiamo. Puoi cambiare ogni parola prima di inviarlo."],
+  ] },
   { v: '1.15', date: '30 ottobre 2026', title: 'Un accesso per ogni collaboratore', items: [
     ['ph-user-plus', 'In Impostazioni, nel riquadro Collaboratori, crei un accesso per chi lavora con te: entra con la sua email e la sua password, usa agenda, clienti, listino e magazzino, ma non vede le impostazioni del salone.'],
     ['ph-lock-simple', "Nella schermata di accesso ora c'è anche l'email. Se entri con la password del salone, lascia l'email vuota: funziona come prima."],

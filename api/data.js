@@ -43,7 +43,7 @@ export default handle(async (req, res) => {
     // shortcut: loads every appointment ever, fine for a few thousand rows; filter by date range when it grows.
     // Only the app's own data: photos, SMS, push devices and secrets stay on the server.
     const rows = await sql`SELECT col, data FROM docs WHERE salon = ${S} AND col = ANY(${COLS}::text[]) ORDER BY id`;
-    const out = { config: { ...DEFAULT_CONFIG }, services: [], clients: [], inventory: [], appointments: [] };
+    const out = { config: { ...DEFAULT_CONFIG }, services: [], clients: [], inventory: [], appointments: [], passes: [] };
     for (const r of rows) {
       if (r.col === 'config') Object.assign(out.config, r.data);
       else out[r.col]?.push(r.data);
@@ -92,6 +92,7 @@ export default handle(async (req, res) => {
     await sql.transaction([
       sql`DELETE FROM docs WHERE salon = ${S} AND col = ${col} AND id = ANY(${list}::bigint[])`,
       sql`DELETE FROM docs WHERE ${col === 'clients'} AND salon = ${S} AND col = 'photos' AND (data->>'clientId')::bigint = ANY(${list}::bigint[])`,
+      sql`DELETE FROM docs WHERE ${col === 'clients'} AND salon = ${S} AND col = 'passes' AND (data->>'clientId')::bigint = ANY(${list}::bigint[])`,
       sql`DELETE FROM docs WHERE ${col === 'appointments'} AND salon = ${S} AND col = 'sms' AND data->>'status' <> 'sent'
           AND (data->>'apptId')::bigint = ANY(${list}::bigint[])`,
     ]);
